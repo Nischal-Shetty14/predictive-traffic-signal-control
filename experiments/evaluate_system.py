@@ -1,70 +1,43 @@
-import matplotlib.pyplot as plt
+"""Summarize measured SQLite outputs; recorded footage cannot establish traffic reduction."""
+import argparse
+import sys
+from pathlib import Path
 import pandas as pd
-import numpy as np
-from src.utils.logger import logger
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.database.db_manager import DBManager
+from src.utils.config import Config
+
 
 class SystemEvaluator:
-    """
-    Module for measuring performance metrics and generating plots.
-    Average wait time, average queue length, vehicle throughput, signal efficiency, fuel wastage.
-    """
-    def __init__(self):
-        self.metrics = {
-            "fixed": {"wait_time": 120, "queue_length": 80, "throughput": 1500, "fuel": 200},
-            "density": {"wait_time": 85, "queue_length": 55, "throughput": 1800, "fuel": 150},
-            "predictive": {"wait_time": 60, "queue_length": 40, "throughput": 2100, "fuel": 110}
-        }
-        logger.info("System evaluator initialized")
+    def __init__(self, db_manager): self.db = db_manager
 
-    def evaluate_strategy(self, strategy_name, results_data):
-        """
-        Calculates performance metrics based on experimental results.
-        """
-        # Collect and process raw results
-        logger.info(f"Evaluating strategy: {strategy_name}")
-        
-        # Calculate average_wait_time
-        # Calculate average_queue_length
-        # Calculate vehicle_throughput
-        # Calculate signal_efficiency
-        # Calculate fuel_wastage_estimate
+    def evaluate(self, session_id=None):
+        rows = self.db.get_history(session_id=session_id)
+        recommendations = self.db.get_recommendations(session_id=session_id)
+        if not rows: return None
+        df = pd.DataFrame(rows)
+        waits = df["avg_wait_time"]
+        return {"measurement_rows": len(df), "lanes_observed": int(df["lane_id"].nunique()),
+                "average_wait_s": float(waits.mean()), "maximum_wait_s": float(df["max_wait_time"].max()),
+                "average_queue_vehicles": float(df["queue_length"].mean()),
+                "average_recommended_green_s": float(pd.DataFrame(recommendations)["green_duration_s"].mean()) if recommendations else None,
+                "between_lane_wait_std_s": float(df.groupby("lane_id")["avg_wait_time"].mean().std(ddof=0))}
 
-    def generate_comparison_plots(self):
-        """
-        Generates bar charts and line graphs comparing different strategies.
-        """
-        strategies = list(self.metrics.keys())
-        wait_times = [self.metrics[s]["wait_time"] for s in strategies]
-        throughputs = [self.metrics[s]["throughput"] for s in strategies]
-        
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-        
-        ax1.bar(strategies, wait_times, color=['red', 'blue', 'green'])
-        ax1.set_title('Average Wait Time (s)')
-        ax1.set_ylabel('Time (s)')
-        
-        ax2.bar(strategies, throughputs, color=['red', 'blue', 'green'])
-        ax2.set_title('Vehicle Throughput (vph)')
-        ax2.set_ylabel('Vehicles per hour')
-        
-        plt.tight_layout()
-        plt.savefig('results/performance_comparison.png')
-        logger.info("Comparison plots saved to results/performance_comparison.png")
-        plt.show()
 
-    def generate_summary_report(self):
-        """Generates a text summary of the performance evaluation"""
-        report = """
-        === PERFORMANCE EVALUATION REPORT ===
-        1. Fixed Signal Timing: Baseline performance.
-        2. Density-Based Control: Significant reduction in wait time (~30%).
-        3. Predictive Control: Best performance with ~50% reduction in wait time.
-        """
-        with open('results/evaluation_report.txt', 'w') as f:
-            f.write(report)
-        logger.info("Summary report saved to results/evaluation_report.txt")
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--session-id", type=int, help="SQLite session to evaluate; default includes recorded sessions")
+    parser.add_argument("--output", help="Optional CSV output path")
+    args = parser.parse_args()
+    cfg = Config("config.yaml")
+    db = DBManager(cfg.get("database.url"))
+    metrics = SystemEvaluator(db).evaluate(args.session_id)
+    if metrics is None:
+        print("No actual measurements found. Process a video first."); return
+    print("Measured video analysis (not a real-world congestion evaluation)")
+    for key, value in metrics.items(): print(f"{key}: {value}")
+    if args.output: pd.DataFrame([metrics]).to_csv(args.output, index=False); print(f"Wrote {args.output}")
+    print("Recorded footage cannot validate signal effects because recommendations were not applied to traffic.")
 
-if __name__ == "__main__":
-    evaluator = SystemEvaluator()
-    evaluator.generate_comparison_plots()
-    evaluator.generate_summary_report()
+
+if __name__ == "__main__": main()

@@ -1,27 +1,128 @@
-# Traffic Signal Optimization System Configuration
-
+# Polygons are normalized x/y coordinates (0..1), scaled to each frame.
+# Multiple camera profiles are supported under `camera_profiles`.
+# Queue polygons cover only the incoming stop-line waiting region for each approach.
 detection:
-  model_path: "../yolov8n.pt"
-  confidence: 0.15
+  model_path: models/yolov8n.pt
+  overhead_model_path: null
+  # High-recall settings for very small overhead vehicles; verify false positives visually.
+  confidence: 0.02
+  imgsz: 1280
+  # Tiled mode exposes more small-object candidates; counts remain experimental until labeled evaluation.
+  inference_mode: tiled
+  tile_size: 1280
+  tile_overlap: 0.15
+  tile_tracker_buffer: 30
+  # Overhead traffic approaches different directions; rotated pass improves some orientations.
+  multi_orientation: true
+  frame_stride: 5
+  tracker: bytetrack.yaml
+  # Optional explicit class mapping (model class ID or label -> canonical type).
+  # Leave null to derive vehicle classes safely from the loaded model's labels.
+  class_mapping: null
+  tracking_overlay: false
+  trail_max_points: 15
+  trail_max_age_s: 2.5
 
+evaluation:
+  annotations_path: data/detection_ground_truth.json
+  report_path: data/detection_evaluation.json
+
+default_camera_profile: video1_overhead
+
+camera_profiles:
+  video1_overhead:
+    name: "Camera 1 · Wide 4-Way Overhead (video1)"
+    description: "Calibrated for the wide 3840x2160 overhead 4-way view (video1.mp4); auto-tracks late-clip zoom."
+    camera_motion_mode: auto
+    lanes:
+      - id: N1
+        approach: North
+        polygon: [[0.39, 0.00], [0.60, 0.00], [0.60, 0.22], [0.39, 0.22]]
+        queue_polygon: [[0.39, 0.05], [0.52, 0.05], [0.52, 0.22], [0.39, 0.22]]
+      - id: S1
+        approach: South
+        polygon: [[0.40, 0.74], [0.61, 0.74], [0.61, 1.00], [0.40, 1.00]]
+        queue_polygon: [[0.49, 0.74], [0.61, 0.74], [0.61, 0.91], [0.49, 0.91]]
+      - id: E1
+        approach: East
+        polygon: [[0.68, 0.35], [1.00, 0.35], [1.00, 0.64], [0.68, 0.64]]
+        queue_polygon: [[0.68, 0.35], [0.90, 0.35], [0.90, 0.50], [0.68, 0.50]]
+      - id: W1
+        approach: West
+        polygon: [[0.00, 0.35], [0.33, 0.35], [0.33, 0.64], [0.00, 0.64]]
+        queue_polygon: [[0.10, 0.47], [0.33, 0.47], [0.33, 0.64], [0.10, 0.64]]
+    phases:
+      - id: NS
+        lanes: [N1, S1]
+      - id: EW
+        lanes: [E1, W1]
+    keyframes: []
+
+  video2_overhead:
+    name: "Camera 2 · Close-In East-West Overhead (video2)"
+    description: "Calibrated for the close-in 1920x1080 overhead East-West view (video2.mp4); auto-tracks zoom."
+    camera_motion_mode: auto
+    lanes:
+      - id: E1
+        approach: East
+        polygon: [[0.72, 0.22], [1.00, 0.22], [1.00, 0.73], [0.72, 0.73]]
+        queue_polygon: [[0.72, 0.22], [0.96, 0.22], [0.96, 0.485], [0.72, 0.485]]
+      - id: W1
+        approach: West
+        polygon: [[0.00, 0.23], [0.26, 0.23], [0.26, 0.75], [0.00, 0.75]]
+        queue_polygon: [[0.04, 0.45], [0.26, 0.45], [0.26, 0.74], [0.04, 0.74]]
+    phases:
+      - id: EW
+        lanes: [E1, W1]
+    keyframes: []
+
+# Fallback lane mapping used when no camera_profiles section is present.
 lane_mapping:
   lanes:
-    - id: "lane_1"
-      polygon: [[0, 0], [1300, 0], [1300, 700], [0, 700]]
-    - id: "lane_2"
-      polygon: [[0, 0], [1300, 0], [1300, 700], [0, 700]]
+    - id: N1
+      approach: North
+      polygon: [[0.39, 0.00], [0.60, 0.00], [0.60, 0.22], [0.39, 0.22]]
+      queue_polygon: [[0.39, 0.05], [0.52, 0.05], [0.52, 0.22], [0.39, 0.22]]
+    - id: S1
+      approach: South
+      polygon: [[0.40, 0.74], [0.61, 0.74], [0.61, 1.00], [0.40, 1.00]]
+      queue_polygon: [[0.49, 0.74], [0.61, 0.74], [0.61, 0.91], [0.49, 0.91]]
+    - id: E1
+      approach: East
+      polygon: [[0.68, 0.35], [1.00, 0.35], [1.00, 0.64], [0.68, 0.64]]
+      queue_polygon: [[0.68, 0.35], [0.90, 0.35], [0.90, 0.50], [0.68, 0.50]]
+    - id: W1
+      approach: West
+      polygon: [[0.00, 0.35], [0.33, 0.35], [0.33, 0.64], [0.00, 0.64]]
+      queue_polygon: [[0.10, 0.47], [0.33, 0.47], [0.33, 0.64], [0.10, 0.64]]
+
+traffic:
+  vehicle_weights: {motorcycle: 1, car: 2, bus: 3, truck: 3, bicycle: 1}
+  density_thresholds: {medium: 8, high: 18}
+  stationary_speed_px_s: 15
+  occlusion_grace_s: 1.5
 
 optimization:
-  base_time: 20
-  alpha: 0.5 # density factor
-  beta: 0.3  # queue factor
-  gamma: 0.2 # predicted flow factor
   min_green: 10
   max_green: 60
+  starvation_threshold_s: 90
+  starvation_bonus: 0.5
+  weights: {density: 0.4, queue: 0.3, waiting: 0.3}
+  # Initial illustrative compatibility assumption: opposite approaches release together.
+  phases:
+    - id: NS
+      lanes: [N1, S1]
+    - id: EW
+      lanes: [E1, W1]
+
+prediction:
+  window: 5
+  trend_weight: 0.25
+
+emergency:
+  model_path: null
+  class_names: [ambulance, police car, fire truck]
+  confidence: 0.4
 
 database:
-  url: "sqlite:///data/traffic_data.db"
-
-simulation:
-  sumo_cfg: "simulation/intersection_config.sumocfg"
-  step_length: 0.1
+  url: sqlite:///data/traffic_data.db

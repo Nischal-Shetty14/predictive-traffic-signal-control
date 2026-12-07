@@ -18,6 +18,11 @@ results/*.txt
 # Models
 models/yolo/*.pt
 models/prediction_models/*.pkl
+models/*.pt
+
+# Local traffic footage and uploaded video files (keep large/private media out of Git)
+videos/*
+!videos/.gitkeep
 
 # OS
 .DS_Store

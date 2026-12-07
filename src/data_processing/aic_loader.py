@@ -64,14 +64,24 @@ class AICityChallengeLoader:
         logger.info(f"Parsed {len(df)} detection records from {det_filename}")
         return df
 
-    def organize_by_lane(self, detections_df, lane_mapper):
+    def organize_by_lane(self, detections_df, lane_mapper, frame_shape=None):
         """
         Uses the lane mapper to categorize historical detections by lane.
         Useful for generating traffic density training data.
         """
-        # This function would take the bounding boxes from detections_df
-        # and assign them to lanes, creating a time-series dataset of lane counts.
-        pass
+        if detections_df is None or detections_df.empty:
+            return pd.DataFrame(columns=["frame", "id", "lane_id", "vehicle_type", "confidence"])
+        required = {"frame", "id", "x", "y", "w", "h"}
+        missing = required.difference(detections_df.columns)
+        if missing:
+            raise ValueError(f"Detection data is missing columns: {', '.join(sorted(missing))}")
+        rows = []
+        for row in detections_df.itertuples(index=False):
+            bbox = [row.x, row.y, row.x + row.w, row.y + row.h]
+            lane_id, _ = lane_mapper.assign_vehicle_to_lane(bbox, frame_shape)
+            rows.append({"frame": row.frame, "id": row.id, "lane_id": lane_id,
+                         "vehicle_type": "unknown", "confidence": getattr(row, "score", None)})
+        return pd.DataFrame(rows)
 
 if __name__ == "__main__":
     # Example usage (after user downloads the data)
