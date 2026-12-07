@@ -1031,8 +1031,10 @@ def _render_calibration_tab(
                 "keyframes": [],
             }
             config.save_camera_profile(new_pid, blank_profile)
-            st.session_state["cal_profile_select"] = new_pid
-            st.session_state["sidebar_camera_profile"] = new_pid
+            st.session_state["_pending_profile_selection"] = {
+                "cal_profile_select": new_pid,
+                "sidebar_camera_profile": new_pid,
+            }
             st.rerun()
 
     _, profile = config.get_camera_profile(edit_id)
@@ -1164,9 +1166,11 @@ def _render_calibration_tab(
                     "keyframes": profile.get("keyframes", []),
                 },
             )
-            st.session_state["cal_profile_select"] = save_as
-            st.session_state["sidebar_camera_profile"] = save_as
-            st.success(f"Saved camera profile '{save_as}' to config.yaml.")
+            st.session_state["_pending_profile_selection"] = {
+                "cal_profile_select": save_as,
+                "sidebar_camera_profile": save_as,
+            }
+            st.rerun()
 
     with col_left:
         effective_preview = video_path_for_preview
@@ -1383,6 +1387,16 @@ def _suggest_profile_for_source(source_name, profile_ids):
     return UNSELECTED_PROFILE
 
 
+def _apply_pending_profile_selection():
+    """Apply profile widget values before Streamlit instantiates those widgets."""
+    pending = st.session_state.pop("_pending_profile_selection", None)
+    if not isinstance(pending, dict):
+        return
+    for key in ("sidebar_camera_profile", "cal_profile_select"):
+        if key in pending:
+            st.session_state[key] = pending[key]
+
+
 def _run_processing_job(
     process_source,
     source_label,
@@ -1480,6 +1494,9 @@ def _run_processing_job(
 
 
 def main():
+    # Apply button-triggered changes before creating either keyed profile widget.
+    _apply_pending_profile_selection()
+
     config = Config("config.yaml")
     db = DBManager(config.get("database.url"))
     detection_cfg = config.get("detection", {}) or {}
@@ -1659,8 +1676,10 @@ def main():
                 "keyframes": [],
             }
             config.save_camera_profile(new_pid, starter_profile)
-            st.session_state["sidebar_camera_profile"] = new_pid
-            st.session_state["cal_profile_select"] = new_pid
+            st.session_state["_pending_profile_selection"] = {
+                "sidebar_camera_profile": new_pid,
+                "cal_profile_select": new_pid,
+            }
             st.session_state["last_selected_source"] = source_label
             st.rerun()
 
